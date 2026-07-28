@@ -2,8 +2,14 @@ import pygame
 import os
 import time
 import random
+import math
+
+# Power-up images
+SHIELD_POWERUP = pygame.image.load(os.path.join("assets", "shield_gold.png"))
+SUPERSHOT_POWERUP = pygame.image.load(os.path.join("assets", "bolt_gold.png"))
 
 pygame.font.init()
+pygame.mixer.init()
 
 # Game window
 WIDTH, HEIGHT = 750, 750
@@ -27,6 +33,11 @@ YELLOW_LASER = pygame.image.load(os.path.join("assets","pixel_laser_yellow.png")
 
 # Background
 BG = pygame.transform.scale(pygame.image.load(os.path.join("assets","background-black.png")), (WIDTH, HEIGHT))
+
+# Sound effects
+laser_sound = pygame.mixer.Sound(os.path.join("assets", "sounds", "laser.wav"))
+explosion_sound = pygame.mixer.Sound(os.path.join("assets", "sounds", "explosion.wav"))
+pygame.mixer.music.load(os.path.join("assets", "sounds", "background.mp3"))
 
 class Laser:
     def __init__(self,x,y,img):
@@ -88,9 +99,16 @@ class Ship:
 
     def shoot(self):
         if self.cool_down_counter == 0:
-            laser = Laser(self.x,self.y,self.laser_img)
-            self.lasers.append(laser)
+            if self.super_shot:
+                laser = Laser(self.x-10,self.y,self.laser_img)
+                self.lasers.append(laser)
+                laser = Laser(self.x+10,self.y,self.laser_img)
+                self.lasers.append(laser)
+            else:
+                laser = Laser(self.x,self.y,self.laser_img)
+                self.lasers.append(laser)
             self.cool_down_counter = 1
+            laser_sound.play()
 
 class Player(Ship):
     def __init__(self,x,y,health=100):
@@ -99,6 +117,9 @@ class Player(Ship):
         self.laser_img = YELLOW_LASER
         self.mask = pygame.mask.from_surface(self.ship_img)
         self.max_health = health
+        self.shield = False
+        self.super_shot = False
+        self.super_shot_timer = 0
 
     def move_lasers(self, vel, objs):
         self.cooldown()
@@ -110,6 +131,8 @@ class Player(Ship):
                 for obj in objs:
                     if laser.collision(obj):
                         objs.remove(obj)
+                        explosion_sound.play()
+                        score += 10
                         if laser in self.lasers:
                             self.lasers.remove(laser)
 
@@ -120,6 +143,8 @@ class Player(Ship):
     def draw(self, window):
         super().draw(window)
         self.healthbar(window)
+        if self.shield:
+            pygame.draw.circle(window, (0,0,255), (self.x + self.get_width()//2, self.y + self.get_height()//2), self.get_width()//2 + 5, 2)
 
 class Enemy(Ship):
     COLOR_MAP = {
@@ -142,6 +167,64 @@ class Enemy(Ship):
             self.lasers.append(laser)
             self.cool_down_counter = 1
 
+class EnemyStalker(Enemy):
+    def __init__(self, x, y, color, health=100):
+        super().__init__(x, y, color, health)
+        self.stalker_vel = 2
+
+    def move(self, vel, player):
+        if self.y < player.y:
+            self.y += vel
+        if self.x < player.x:
+            self.x += self.stalker_vel
+        elif self.x > player.x:
+            self.x -= self.stalker_vel
+
+class EnemyCircular(Enemy):
+    def __init__(self, x, y, color, health=100):
+        super().__init__(x, y, color, health)
+        self.angle = 0
+        self.radius = 50
+        self.center_x = self.x
+        self.center_y = self.y
+
+    def move(self, vel):
+        self.angle += 0.05
+        self.x = self.center_x + self.radius * math.cos(self.angle)
+        self.y = self.center_y + self.radius * math.sin(self.angle)
+        self.center_y += vel
+
+class PowerUp:
+    def __init__(self, x, y, img):
+        self.x = x
+        self.y = y
+        self.img = img
+        self.mask = pygame.mask.from_surface(self.img)
+
+    def draw(self, window):
+        window.blit(self.img, (self.x, self.y))
+
+    def move(self, vel):
+        self.y += vel
+
+    def collision(self, obj):
+        return collide(obj, self)
+
+class ShieldPowerUp(PowerUp):
+    def __init__(self, x, y):
+        super().__init__(x, y, SHIELD_POWERUP)
+
+    def activate(self, player):
+        player.shield = True
+
+class SuperShotPowerUp(PowerUp):
+    def __init__(self, x, y):
+        super().__init__(x, y, SUPERSHOT_POWERUP)
+
+    def activate(self, player):
+        player.super_shot = True
+        player.super_shot_timer = 5 * 60 # 5 seconds
+
 def collide(obj1, obj2):
     offset_x = obj2.x - obj1.x
     offset_y = obj2.y - obj1.y
@@ -152,12 +235,14 @@ def main():
     FPS = 60
     level = 0
     lives = 5
+    score = 0
     lost = False
     lost_count = 0
     main_font = pygame.font.SysFont("comicsans", 50)
     lost_font = pygame.font.SysFont("comicsans", 60)
 
     enemies = []
+    powerups = []
     wave_length = 0
     enemy_vel = 1
     laser_vel = 4
@@ -173,12 +258,17 @@ def main():
         # draw text
         level_label = main_font.render(f"Level: {level}", 1, (255,255,255))
         lives_label = main_font.render(f"Lives: {lives}", 1, (255,255,255))
+        score_label = main_font.render(f"Score: {score}", 1, (255,255,255))
 
         WIN.blit(lives_label, (10,10))
+        WIN.blit(score_label, (10, 50))
         WIN.blit(level_label, (WIDTH - level_label.get_width() - 10,10))
 
         for enemy in enemies:
             enemy.draw(WIN)
+
+        for powerup in powerups:
+            powerup.draw(WIN)
         
         player.draw(WIN)
 
@@ -206,7 +296,19 @@ def main():
             level += 1
             wave_length += 5
             for i in range(wave_length):
-                enemy = Enemy(random.randrange(50, WIDTH-100), random.randrange(-1500, -100), random.choice(["red", "blue", "green"]))
+                if level < 3:
+                    enemy = Enemy(random.randrange(50, WIDTH-100), random.randrange(-1500, -100), random.choice(["red", "blue", "green"]))
+                elif level < 5:
+                    enemy = random.choice([
+                        Enemy(random.randrange(50, WIDTH-100), random.randrange(-1500, -100), random.choice(["red", "blue", "green"])),
+                        EnemyStalker(random.randrange(50, WIDTH-100), random.randrange(-1500, -100), "green")
+                    ])
+                else:
+                    enemy = random.choice([
+                        Enemy(random.randrange(50, WIDTH-100), random.randrange(-1500, -100), random.choice(["red", "blue", "green"])),
+                        EnemyStalker(random.randrange(50, WIDTH-100), random.randrange(-1500, -100), "green"),
+                        EnemyCircular(random.randrange(50, WIDTH-100), random.randrange(-1500, -100), "blue")
+                    ])
                 enemies.append(enemy)
 
         for event in pygame.event.get():
@@ -225,15 +327,39 @@ def main():
         if keys[pygame.K_SPACE]:
             player.shoot()
 
+        if random.randrange(0, 10*60) == 1:
+            powerup = random.choice([
+                ShieldPowerUp(random.randrange(50, WIDTH-100), random.randrange(-1500, -100)),
+                SuperShotPowerUp(random.randrange(50, WIDTH-100), random.randrange(-1500, -100))
+            ])
+            powerups.append(powerup)
+
+        for powerup in powerups[:]:
+            powerup.move(1)
+            if powerup.collision(player):
+                powerup.activate(player)
+                powerups.remove(powerup)
+
+        if player.super_shot:
+            player.super_shot_timer -= 1
+            if player.super_shot_timer <= 0:
+                player.super_shot = False
+
         for enemy in enemies[:]:
-            enemy.move(enemy_vel)
+            if isinstance(enemy, EnemyStalker):
+                enemy.move(enemy_vel, player)
+            else:
+                enemy.move(enemy_vel)
             enemy.move_lasers(laser_vel, player)
 
             if random.randrange(0, 2*60) == 1:
                 enemy.shoot()
 
             if collide(enemy, player):
-                player.health -= 10
+                if player.shield:
+                    player.shield = False
+                else:
+                    player.health -= 10
                 enemies.remove(enemy)
             elif enemy.y + enemy.get_height() > HEIGHT:
                 lives -= 1
@@ -244,6 +370,7 @@ def main():
 def main_menu():
     title_font = pygame.font.SysFont("comicsans", 70)
     run = True
+    pygame.mixer.music.play(-1)
     while run:
         WIN.blit(BG, (0,0))
         title_label = title_font.render("Press the mause to begin...", 1, (255,255,255))
