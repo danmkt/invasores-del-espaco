@@ -35,7 +35,7 @@ class Game:
         """
         Inicializa o pygame. O áudio é opcional: se o mixer falhar o jogo segue mudo.
         """
-        successes, failures = pygame.init()
+        _, failures = pygame.init()
         if failures:
             logger.warning("%d módulo(s) do pygame falharam ao inicializar.", failures)
         if not pygame.display.get_init():
