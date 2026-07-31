@@ -1,3 +1,4 @@
+import logging
 import pygame
 import random
 from classes import (
@@ -5,6 +6,8 @@ from classes import (
     ShieldPowerUp, SuperShotPowerUp, HealthPowerUp, collide
 )
 from config import WIDTH, HEIGHT
+
+logger = logging.getLogger(__name__)
 
 class GameState:
     """
@@ -38,7 +41,11 @@ class MenuState(GameState):
         super().__init__()
         self.title_font = pygame.font.SysFont("comicsans", 70)
         self.assets = Assets()
-        pygame.mixer.music.play(-1)
+        if self.assets.music_loaded:
+            try:
+                pygame.mixer.music.play(-1)
+            except pygame.error as exc:
+                logger.warning("Não foi possível tocar a música de fundo: %s", exc)
 
     def handle_event(self, event):
         super().handle_event(event)
@@ -57,6 +64,7 @@ class MenuState(GameState):
 class PlayState(GameState):
     def __init__(self):
         super().__init__()
+        self.player = None
 
     def startup(self, persistent_data):
         super().startup(persistent_data)
@@ -91,10 +99,15 @@ class PlayState(GameState):
 
     def handle_event(self, event):
         super().handle_event(event)
+        if self.player is None:
+            return
         if event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE:
             self.player.shoot()
 
     def update(self):
+        if self.player is None:
+            raise RuntimeError("PlayState.update() chamado antes de PlayState.startup().")
+
         if self.lives <= 0 or self.player.health <= 0:
             self.lost = True
         
@@ -182,6 +195,9 @@ class PlayState(GameState):
         self.score += score_increase
 
     def draw(self, screen):
+        if self.player is None:
+            return
+
         screen.blit(self.assets.bg, (0,0))
 
         level_label = self.main_font.render(f"Level: {self.level}", 1, (255,255,255))
