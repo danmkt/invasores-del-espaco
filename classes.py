@@ -1,62 +1,46 @@
-import pygame
-import os
 import math
 
-from config import WIDTH, HEIGHT
+import pygame
 
-# This function is needed by classes, so it's defined here.
-def collide(obj1, obj2):
-    offset_x = obj2.x - obj1.x
-    offset_y = obj2.y - obj1.y
-    return obj1.mask.overlap(obj2.mask, (offset_x, offset_y)) is not None
+from config import WIDTH, HEIGHT
+from utils import asset_path, collide, load_image, load_sound, play_sound, pulse
 
 class Assets:
+    SHIP_FILES = {
+        "red": "pixel_ship_red_small.png",
+        "green": "pixel_ship_green_small.png",
+        "blue": "pixel_ship_blue_small.png",
+    }
+
     def __init__(self):
         # Power-up images
-        self.shield_powerup = pygame.image.load(os.path.join("assets", "pixel_ship_green_small.png"))
-        self.supershot_powerup = pygame.image.load(os.path.join("assets", "pixel_ship_blue_small.png"))
-        self.health_powerup = pygame.image.load(os.path.join("assets", "pixel_ship_red_small.png"))
+        self.shield_powerup = load_image(self.SHIP_FILES["green"])
+        self.supershot_powerup = load_image(self.SHIP_FILES["blue"])
+        self.health_powerup = load_image(self.SHIP_FILES["red"])
 
         # Ships
-        red_space_ship_original = pygame.image.load(os.path.join("assets","pixel_ship_red_small.png"))
-        green_space_ship_original = pygame.image.load(os.path.join("assets","pixel_ship_green_small.png"))
-        blue_space_ship_original = pygame.image.load(os.path.join("assets","pixel_ship_blue_small.png"))
-
-        self.red_space_ship = pygame.transform.scale(red_space_ship_original, (red_space_ship_original.get_width() // 2, red_space_ship_original.get_height() // 2))
-        self.green_space_ship = pygame.transform.scale(green_space_ship_original, (green_space_ship_original.get_width() // 2, green_space_ship_original.get_height() // 2))
-        self.blue_space_ship = pygame.transform.scale(blue_space_ship_original, (blue_space_ship_original.get_width() // 2, blue_space_ship_original.get_height() // 2))
-
-        yellow_space_ship_original = pygame.image.load(os.path.join("assets","pixel_ship_yellow.png"))
-        self.yellow_space_ship = pygame.transform.scale(yellow_space_ship_original, (150, 113))
+        self.red_space_ship = load_image(self.SHIP_FILES["red"], divisor=2)
+        self.green_space_ship = load_image(self.SHIP_FILES["green"], divisor=2)
+        self.blue_space_ship = load_image(self.SHIP_FILES["blue"], divisor=2)
+        self.yellow_space_ship = load_image("pixel_ship_yellow.png", size=(150, 113))
 
         # Lasers
-        red_laser_original = pygame.image.load(os.path.join("assets","pixel_laser_red.png"))
-        self.red_laser = pygame.transform.flip(
-            pygame.transform.scale(red_laser_original, (red_laser_original.get_width() // 6, red_laser_original.get_height() // 6)),
-            False, True)
-        
-        green_laser_original = pygame.image.load(os.path.join("assets","pixel_laser_green.png"))
-        self.green_laser = pygame.transform.flip(
-            pygame.transform.scale(green_laser_original, (green_laser_original.get_width() // 6, green_laser_original.get_height() // 6)),
-            False, True)
+        self.red_laser = load_image("pixel_laser_red.png", divisor=6, flip_vertical=True)
+        self.green_laser = load_image("pixel_laser_green.png", divisor=6, flip_vertical=True)
+        self.blue_laser = load_image("pixel_laser_blue.png", divisor=4, flip_vertical=True)
 
-        blue_laser_original = pygame.image.load(os.path.join("assets","pixel_laser_blue.png"))
-        self.blue_laser = pygame.transform.flip(
-            pygame.transform.scale(blue_laser_original, (blue_laser_original.get_width() // 4, blue_laser_original.get_height() // 4)),
-            False, True)
-
-        yellow_laser_original = pygame.image.load(os.path.join("assets","pixel_laser_yellow.png"))
-        yellow_laser_width = int((yellow_laser_original.get_width() // 3) * 0.85 * 0.9)
-        yellow_laser_height = int((yellow_laser_original.get_height() // 3) * 0.85 * 0.9)
-        self.yellow_laser = pygame.transform.scale(yellow_laser_original, (yellow_laser_width, yellow_laser_height))
+        yellow_laser = load_image("pixel_laser_yellow.png", divisor=3)
+        self.yellow_laser = pygame.transform.scale(
+            yellow_laser,
+            (int(yellow_laser.get_width() * 0.85 * 0.9), int(yellow_laser.get_height() * 0.85 * 0.9)))
 
         # Background
-        self.bg = pygame.transform.scale(pygame.image.load(os.path.join("assets","background-black.png")), (WIDTH, HEIGHT))
+        self.bg = load_image("background-black.png", size=(WIDTH, HEIGHT))
 
         # Sound effects
-        self.laser_sound = pygame.mixer.Sound(os.path.join("assets", "sounds", "laser.wav"))
-        self.explosion_sound = pygame.mixer.Sound(os.path.join("assets", "sounds", "explosion.wav"))
-        pygame.mixer.music.load(os.path.join("assets", "sounds", "background.ogg"))
+        self.laser_sound = load_sound("laser.wav")
+        self.explosion_sound = load_sound("explosion.wav")
+        pygame.mixer.music.load(asset_path("sounds", "background.ogg"))
 
 class Laser:
     COLOR_MAP = {
@@ -112,16 +96,27 @@ class Ship:
         for laser in self.lasers:
             laser.draw(window)
 
-    def move_lasers(self, vel, obj):
+    def advance_lasers(self, vel, on_hit):
+        """
+        Move os lasers, descartando os que saem da tela, e delega colisões a
+        `on_hit(laser)`; o laser é removido quando o callback retorna True.
+        """
         self.cooldown()
         for laser in self.lasers[:]:
             laser.move(vel)
             if laser.off_screen(HEIGHT):
                 self.lasers.remove(laser)
-            elif laser.collision(obj):
-                obj.health -= 10
-                if laser in self.lasers:
-                    self.lasers.remove(laser)
+            elif on_hit(laser) and laser in self.lasers:
+                self.lasers.remove(laser)
+
+    def move_lasers(self, vel, obj):
+        def on_hit(laser):
+            if not laser.collision(obj):
+                return False
+            obj.health -= 10
+            return True
+
+        self.advance_lasers(vel, on_hit)
 
     def get_width(self):
         return self.ship_img.get_width()
@@ -146,11 +141,7 @@ class Ship:
                 laser = Laser(self.x, self.y, self.laser_img, laser_color)
                 self.lasers.append(laser)
             self.cool_down_counter = 1
-            if self.laser_sound:
-                try:
-                    self.laser_sound.play()
-                except Exception:
-                    pass
+            play_sound(self.laser_sound)
 
 class Player(Ship):
     def __init__(self, x, y, assets, health=100):
@@ -167,24 +158,20 @@ class Player(Ship):
 
     def move_lasers(self, vel, objs):
         score_increase = 0
-        self.cooldown()
-        for laser in self.lasers[:]:
-            laser.move(vel)
-            if laser.off_screen(HEIGHT):
-                self.lasers.remove(laser)
-            else:
-                for obj in objs[:]:
-                    if laser.collision(obj):
-                        if obj in objs:
-                            objs.remove(obj)
-                        if self.explosion_sound:
-                            try:
-                                self.explosion_sound.play()
-                            except Exception:
-                                pass
-                        score_increase += 10
-                        if laser in self.lasers:
-                            self.lasers.remove(laser)
+
+        def on_hit(laser):
+            nonlocal score_increase
+            hit = False
+            for obj in objs[:]:
+                if laser.collision(obj):
+                    if obj in objs:
+                        objs.remove(obj)
+                    play_sound(self.explosion_sound)
+                    score_increase += 10
+                    hit = True
+            return hit
+
+        self.advance_lasers(vel, on_hit)
         return score_increase
 
     def healthbar(self, window):
@@ -195,9 +182,8 @@ class Player(Ship):
         super().draw(window)
         self.healthbar(window)
         if self.shield:
-            t = pygame.time.get_ticks() / 400.0
-            pulse = (math.sin(t) + 1) / 2
-            color = (0, int(200 + 55 * pulse), int(255 * pulse))
+            pulse_value = pulse()
+            color = (0, int(200 + 55 * pulse_value), int(255 * pulse_value))
             pygame.draw.circle(window, color, (self.x + self.get_width()//2, self.y + self.get_height()//2), self.get_width()//2 + 5, 4)
 
 class Enemy(Ship):
@@ -253,9 +239,7 @@ class PowerUp:
 
     def draw(self, window):
         if self.has_pulse_effect:
-            t = pygame.time.get_ticks() / 400.0
-            pulse = (math.sin(t) + 1) / 2
-            alpha = int(128 + 127 * pulse)
+            alpha = int(128 + 127 * pulse())
             img_copy = self.img.convert_alpha()
             img_copy.fill((255,255,255,alpha), special_flags=pygame.BLEND_RGBA_MULT)
             window.blit(img_copy, (self.x, self.y))
