@@ -2,9 +2,10 @@ import pygame
 import random
 from classes import (
     Assets, Player, Enemy, EnemyStalker, EnemyCircular, 
-    ShieldPowerUp, SuperShotPowerUp, HealthPowerUp, collide
+    ShieldPowerUp, SuperShotPowerUp, HealthPowerUp
 )
 from config import WIDTH, HEIGHT
+from utils import collide, draw_centered_text, draw_text, random_spawn_position
 
 class GameState:
     """
@@ -48,11 +49,8 @@ class MenuState(GameState):
 
     def draw(self, screen):
         screen.blit(self.assets.bg, (0,0))
-        title_text = "Press the mouse to begin..."
-        shadow = self.title_font.render(title_text, 1, (0,0,0))
-        screen.blit(shadow, (WIDTH/2 - shadow.get_width()/2 + 3, 353))
-        title_label = self.title_font.render(title_text, 1, (255,255,0))
-        screen.blit(title_label, (WIDTH/2 - title_label.get_width()/2, 350))
+        draw_centered_text(screen, self.title_font, "Press the mouse to begin...", 350,
+                           color=(255,255,0), shadow_color=(0,0,0))
 
 class PlayState(GameState):
     def __init__(self):
@@ -114,8 +112,7 @@ class PlayState(GameState):
             enemy_colors = current_level_config['colors']
 
             for _ in range(self.wave_length):
-                enemy_x = random.randrange(50, WIDTH - 100)
-                enemy_y = random.randrange(-1500, -100)
+                enemy_x, enemy_y = random_spawn_position()
                 color = random.choice(enemy_colors)
                 enemy_class = random.choice(enemy_types)
                 
@@ -138,8 +135,7 @@ class PlayState(GameState):
 
         # --- Powerup Spawning & Movement ---
         if random.randrange(0, 10 * 60) == 1:
-            powerup_x = random.randrange(50, WIDTH - 100)
-            powerup_y = random.randrange(-1500, -100)
+            powerup_x, powerup_y = random_spawn_position()
             powerup_class = random.choice(self.POWERUP_CONFIG)
             powerup = powerup_class(powerup_x, powerup_y, self.assets)
             self.powerups.append(powerup)
@@ -184,13 +180,10 @@ class PlayState(GameState):
     def draw(self, screen):
         screen.blit(self.assets.bg, (0,0))
 
+        draw_text(screen, self.main_font, f"Lives: {self.lives}", (10, 10))
+        draw_text(screen, self.main_font, f"Score: {self.score}", (10, 50))
         level_label = self.main_font.render(f"Level: {self.level}", 1, (255,255,255))
-        lives_label = self.main_font.render(f"Lives: {self.lives}", 1, (255,255,255))
-        score_label = self.main_font.render(f"Score: {self.score}", 1, (255,255,255))
-
-        screen.blit(lives_label, (10,10))
-        screen.blit(score_label, (10, 50))
-        screen.blit(level_label, (WIDTH - level_label.get_width() - 10,10))
+        screen.blit(level_label, (WIDTH - level_label.get_width() - 10, 10))
 
         for enemy in self.enemies:
             enemy.draw(screen)
@@ -221,8 +214,5 @@ class GameOverState(GameState):
 
     def draw(self, screen):
         screen.fill((0, 0, 0)) # Black background
-        game_over_label = self.game_over_font.render("Game Over", 1, (255,255,255))
-        score_label = self.score_font.render(f"Final Score: {self.final_score}", 1, (255,255,255))
-        
-        screen.blit(game_over_label, (WIDTH/2 - game_over_label.get_width()/2, 300))
-        screen.blit(score_label, (WIDTH/2 - score_label.get_width()/2, 400))
+        draw_centered_text(screen, self.game_over_font, "Game Over", 300)
+        draw_centered_text(screen, self.score_font, f"Final Score: {self.final_score}", 400)

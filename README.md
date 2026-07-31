@@ -33,6 +33,9 @@ Um remake moderno do clássico Space Invaders, feito em Python usando a bibliote
 ## Estrutura do Projeto
 
 - `main.py` — Código principal do jogo
+- `states.py` — Estados do jogo (menu, partida, game over)
+- `classes.py` — Entidades do jogo (nave, inimigos, lasers, power-ups)
+- `utils.py` — Utilitários compartilhados (carregamento de assets, sons, colisão, desenho de texto)
 - `assets/` — Imagens e sons do jogo
     - `pixel_ship_*.png` — Sprites das naves
     - `pixel_laser_*.png` — Sprites dos lasers
